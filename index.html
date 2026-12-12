@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>P2P Neon Arena — 2 Player</title>
+  <style>
+    :root {
+      --bg: #070912;
+      --panel: rgba(15, 20, 38, 0.88);
+      --border: rgba(120, 160, 255, 0.22);
+      --p1: #00f5d4;
+      --p2: #ff4d8d;
+      --text: #eef2ff;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      background: radial-gradient(circle at top, #111833, var(--bg) 70%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+      gap: 14px;
+    }
+    header {
+      width: 100%;
+      max-width: 920px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    h1 { font-size: 1.25rem; letter-spacing: 0.5px; }
+    .status {
+      font-size: 0.85rem;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+    }
+    .status.ok { border-color: rgba(0, 245, 212, 0.5); color: var(--p1); }
+    .lobby {
+      width: 100%;
+      max-width: 920px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      backdrop-filter: blur(10px);
+    }
+    @media (max-width: 720px) { .lobby { grid-template-columns: 1fr; } }
+    .box { display: flex; flex-direction: column; gap: 8px; }
+    .box-title { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
+    textarea {
+      width: 100%;
+      height: 76px;
+      background: #05070e;
+      color: #cbd5e1;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px;
+      font-size: 0.75rem;
+      resize: none;
+    }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    button {
+      background: #1e294b;
+      color: var(--text);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 9px;
+      padding: 8px 12px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+    button:hover { background: #2a3a68; transform: translateY(-1px); }
+    button.primary { background: #0e7490; border-color: #22d3ee; }
+    button.primary:hover { background: #0891b2; }
+    .arena-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 920px;
+      aspect-ratio: 16 / 9;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+      background: #060811;
+    }
+    canvas { width: 100%; height: 100%; display: block; }
+    .hud {
+      position: absolute;
+      top: 12px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+      font-weight: 700;
+      font-size: 0.9rem;
+      text-shadow: 0 2px 8px rgba(0,0,0,0.8);
+    }
+    .p1-c { color: var(--p1); }
+    .p2-c { color: var(--p2); }
+    .hint {
+      font-size: 0.8rem;
+      color: var(--muted);
+      text-align: center;
+      max-width: 920px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>⚡ P2P NEON ARENA</h1>
+    <div id="connStatus" class="status">Bağlantı Bekleniyor (P2P Kapalı)</div>
+  </header>
+
+  <section class="lobby" id="lobby">
+    <div class="box">
+      <div class="box-title">1. OYUNCU (HOST) — Oda Kur & Cevabı İşle</div>
+      <textarea id="offerBox" placeholder="Oda kurulduğunda Offer kodu burada görünür..."></textarea>
+      <div class="row">
+        <button class="primary" id="createOfferBtn">Oda Kur (Offer)</button>
+        <button id="copyOfferBtn">Offer Kopyala</button>
+      </div>
+      <textarea id="remoteAnswerBox" placeholder="2. oyuncudan gelen Answer kodunu buraya yapıştır..."></textarea>
+      <div class="row">
+        <button class="primary" id="acceptAnswerBtn">Bağlantıyı Tamamla</button>
+      </div>
+    </div>
+
+    <div class="box">
+      <div class="box-title">2. OYUNCU (JOIN) — Offer Yapıştır & Cevap Üret</div>
+      <textarea id="remoteOfferBox" placeholder="1. oyuncudan gelen Offer kodunu buraya yapıştır..."></textarea>
+      <div class="row">
+        <button class="primary" id="createAnswerBtn">Cevap Oluştur (Answer)</button>
+      </div>
+      <textarea id="answerBox" placeholder="Oluşan Answer kodunu kopyalayıp 1. oyuncuya gönder..."></textarea>
+      <div class="row">
+        <button id="copyAnswerBtn">Answer Kopyala</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="arena-wrap">
+    <div class="hud">
+      <div class="p1-c">P1 (Sen/Host): <span id="hp1">100</span> HP | Skor: <span id="s1">0</span></div>
+      <div class="p2-c">P2 (Rakip): <span id="hp2">100</span> HP | Skor: <span id="s2">0</span></div>
+    </div>
+    <canvas id="game" width="960" height="540"></canvas>
+  </div>
+
+  <p class="hint">
+    Hareket: <b>WASD</b> veya <b>Yön Tuşları</b> • Ateş: <b>Space</b> veya <b>Sol Tık</b> • İlk 5 puana ulaşan kazanır.
+  </p>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    const connStatus = document.getElementById("connStatus");
+    const offerBox = document.getElementById("offerBox");
+    const remoteOfferBox = document.getElementById("remoteOfferBox");
+    const answerBox = document.getElementById("answerBox");
+    const remoteAnswerBox = document.getElementById("remoteAnswerBox");
+
+    const hp1El = document.getElementById("hp1");
+    const hp2El = document.getElementById("hp2");
+    const s1El = document.getElementById("s1");
+    const s2El = document.getElementById("s2");
+
+    // WebRTC P2P Setup
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+    });
+
+    let channel = null;
+    let role = null; // "host" | "client"
+    let isConnected = false;
+
+    function setupChannel(dc) {
+      channel = dc;
+      channel.onopen = () => {
+        isConnected = true;
+        connStatus.textContent = "P2P Bağlantı Aktif — İyi Eğlenceler!";
+        connStatus.classList.add("ok");
+      };
+      channel.onclose = () => {
+        isConnected = false;
+        connStatus.textContent = "P2P Bağlantı Koptu";
+        connStatus.classList.remove("ok");
+      };
+      channel.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (role === "host") {
+          if (msg.type === "input") remoteInput = msg.input;
+        } else if (role === "client") {
+          if (msg.type === "state") applyRemoteState(msg.state);
+        }
+      };
+    }
+
+    pc.ondatachannel = (event) => setupChannel(event.data);
+
+    function waitIceComplete() {
+      return new Promise((resolve) => {
+        if (pc.iceGatheringState === "complete") return resolve();
+        const check = () => {
+          if (pc.iceGatheringState === "complete") {
+            pc.removeEventListener("icegatheringstatechange", check);
+            resolve();
+          }
+        };
+        pc.addEventListener("icegatheringstatechange", check);
+        setTimeout(resolve, 1500);
+      });
+    }
+
+    document.getElementById("createOfferBtn").onclick = async () => {
+      role = "host";
+      const dc = pc.createDataChannel("arena", { ordered: false, maxRetransmits: 0 });
+      setupChannel(dc);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await waitIceComplete();
+      offerBox.value = btoa(JSON.stringify(pc.localDescription));
+      connStatus.textContent = "Offer hazır — 2. oyuncuya gönderin";
+    };
+
+    document.getElementById("createAnswerBtn").onclick = async () => {
+      role = "client";
+      const raw = remoteOfferBox.value.trim();
+      if (!raw) return;
+      const offer = JSON.parse(atob(raw));
+      await pc.setRemoteDescription(offer);
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await waitIceComplete();
+      answerBox.value = btoa(JSON.stringify(pc.localDescription));
+      connStatus.textContent = "Answer hazır — 1. oyuncuya gönderin";
+    };
+
+    document.getElementById("acceptAnswerBtn").onclick = async () => {
+      const raw = remoteAnswerBox.value.trim();
+      if (!raw) return;
+      const answer = JSON.parse(atob(raw));
+      await pc.setRemoteDescription(answer);
+      connStatus.textContent = "P2P el sıkışması tamamlanıyor...";
+    };
+
+    document.getElementById("copyOfferBtn").onclick = () => {
+      offerBox.select();
+      navigator.clipboard?.writeText(offerBox.value);
+    };
+    document.getElementById("copyAnswerBtn").onclick = () => {
+      answerBox.select();
+      navigator.clipboard?.writeText(answerBox.value);
+    };
+
+    // Game State (Host authoritative, Client interpolates/renders)
+    const WIN_SCORE = 5;
+    const state = {
+      p1: { x: 160, y: 270, vx: 0, vy: 0, angle: 0, hp: 100, score: 0, cooldown: 0, color: "#00f5d4" },
+      p2: { x: 800, y: 270, vx: 0, vy: 0, angle: Math.PI, hp: 100, score: 0, cooldown: 0, color: "#ff4d8d" },
+      bullets: [],
+      winner: null
+    };
+
+    const obstacles = [
+      { x: 455, y: 120, w: 50, h: 110 },
+      { x: 455, y: 310, w: 50, h: 110 },
+      { x: 260, y: 235, w: 45, h: 70 },
+      { x: 655, y: 235, w: 45, h: 70 }
+    ];
+
+    const keys = {};
+    let mouse = { x: 480, y: 270, down: false };
+    let remoteInput = { up: false, down: false, left: false, right: false, shoot: false, aimX: 480, aimY: 270 };
+
+    window.addEventListener("keydown", (e) => {
+      keys[e.code] = true;
+      if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+        e.preventDefault();
+      }
+      if (e.code === "KeyR" && state.winner !== null && role === "host") {
+        resetMatch(true);
+      }
+    });
+    window.addEventListener("keyup", (e) => { keys[e.code] = false; });
+
+    canvas.addEventListener("mousemove", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      mouse.x = ((e.clientX - rect.left) / rect.width) * canvas.width;
+      mouse.y = ((e.clientY - rect.top) / rect.height) * canvas.height;
+    });
+    canvas.addEventListener("mousedown", (e) => { if (e.button === 0) mouse.down = true; });
+    window.addEventListener("mouseup", (e) => { if (e.button === 0) mouse.down = false; });
+
+    function getLocalInput() {
+      return {
+        up: !!(keys["KeyW"] || keys["ArrowUp"]),
+        down: !!(keys["KeyS"] || keys["ArrowDown"]),
+        left: !!(keys["KeyA"] || keys["ArrowLeft"]),
+        right: !!(keys["KeyD"] || keys["ArrowRight"]),
+        shoot: !!(keys["Space"] || mouse.down),
+        aimX: mouse.x,
+        aimY: mouse.y
+      };
+    }
+
+    function circleRectCollide(cx, cy, r, rect) {
+      const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+      const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+      const dx = cx - closestX;
+      const dy = cy - closestY;
+      return (dx * dx + dy * dy) < r * r;
+    }
+
+    function respawnPlayer(p, spawnX, spawnY, angle) {
+      p.x = spawnX;
+      p.y = spawnY;
+      p.vx = 0;
+      p.vy = 0;
+      p.hp = 100;
+      p.angle = angle;
+      p.cooldown = 0;
+    }
+
+    function resetMatch(full = false) {
+      respawnPlayer(state.p1, 160, 270, 0);
+      respawnPlayer(state.p2, 800, 270, Math.PI);
+      state.bullets = [];
+      if (full) {
+        state.p1.score = 0;
+        state.p2.score = 0;
+        state.winner = null;
+      }
+    }
+
+    function movePlayer(p, inp, dt) {
+      const speed = 250;
+      let mx = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+      let my = (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
+      if (mx !== 0 && my !== 0) {
+        const inv = 1 / Math.SQRT2;
+        mx *= inv;
+        my *= inv;
+      }
+      const nx = Math.max(24, Math.min(canvas.width - 24, p.x + mx * speed * dt));
+      const ny = Math.max(24, Math.min(canvas.height - 24, p.y + my * speed * dt));
+
+      if (!obstacles.some((o) => circleRectCollide(nx, p.y, 18, o))) p.x = nx;
+      if (!obstacles.some((o) => circleRectCollide(p.x, ny, 18, o))) p.y = ny;
+
+      p.angle = Math.atan2(inp.aimY - p.y, inp.aimX - p.x);
+      p.cooldown = Math.max(0, p.cooldown - dt);
+
+      if (inp.shoot && p.cooldown <= 0 && state.winner === null) {
+        p.cooldown = 0.24;
+        const bSpeed = 540;
+        state.bullets.push({
+          x: p.x + Math.cos(p.angle) * 24,
+          y: p.y + Math.sin(p.angle) * 24,
+          vx: Math.cos(p.angle) * bSpeed,
+          vy: Math.sin(p.angle) * bSpeed,
+          owner: p === state.p1 ? 1 : 2
+        });
+      }
+    }
+
+    function stepHost(dt) {
+      const p1Inp = getLocalInput();
+      movePlayer(state.p1, p1Inp, dt);
+      movePlayer(state.p2, isConnected ? remoteInput : { up: false, down: false, left: false, right: false, shoot: false, aimX: state.p2.x - 100, aimY: state.p2.y }, dt);
+
+      for (let i = state.bullets.length - 1; i >= 0; i--) {
+        const b = state.bullets[i];
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+
+        if (b.x < 0 || b.x > canvas.width || b.y < 0 || b.y > canvas.height) {
+          state.bullets.splice(i, 1);
+          continue;
+        }
+        if (obstacles.some((o) => b.x > o.x && b.x < o.x + o.w && b.y > o.y && b.y < o.y + o.h)) {
+          state.bullets.splice(i, 1);
+          continue;
+        }
+
+        const target = b.owner === 1 ? state.p2 : state.p1;
+        const attacker = b.owner === 1 ? state.p1 : state.p2;
+        const dist = Math.hypot(b.x - target.x, b.y - target.y);
+
+        if (dist < 21) {
+          target.hp -= 25;
+          state.bullets.splice(i, 1);
+          if (target.hp <= 0) {
+            attacker.score += 1;
+            if (attacker.score >= WIN_SCORE) {
+              state.winner = b.owner;
+            } else {
+              respawnPlayer(state.p1, 160, 270, 0);
+              respawnPlayer(state.p2, 800, 270, Math.PI);
+              state.bullets = [];
+            }
+          }
+        }
+      }
+
+      if (channel && channel.readyState === "open") {
+        channel.send(JSON.stringify({ type: "state", state }));
+      }
+    }
+
+    function applyRemoteState(remote) {
+      state.p1 = remote.p1;
+      state.p2 = remote.p2;
+      state.bullets = remote.bullets;
+      state.winner = remote.winner;
+    }
+
+    function drawPlayer(p, label) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.angle);
+
+      ctx.shadowColor = p.color;
+      ctx.shadowBlur = 16;
+
+      // Turret barrel
+      ctx.fillStyle = p.color;
+      ctx.fillRect(6, -4, 20, 8);
+
+      // Body
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, 0, Math.PI * 2);
+      ctx.fillStyle = "#0b1021";
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = p.color;
+      ctx.stroke();
+
+      ctx.restore();
+
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "bold 11px system-ui";
+      ctx.textAlign = "center";
+      ctx.fillText(label, p.x, p.y - 26);
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Grid
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.07)";
+      ctx.lineWidth = 1;
+      for (let x = 0; x < canvas.width; x += 40) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+      }
+      for (let y = 0; y < canvas.height; y += 40) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+      }
+
+      // Obstacles
+      ctx.save();
+      ctx.fillStyle = "rgba(30, 41, 75, 0.85)";
+      ctx.strokeStyle = "rgba(125, 211, 252, 0.35)";
+      ctx.lineWidth = 1.5;
+      for (const o of obstacles) {
+        ctx.fillRect(o.x, o.y, o.w, o.h);
+        ctx.strokeRect(o.x, o.y, o.w, o.h);
+      }
+      ctx.restore();
+
+      // Bullets
+      for (const b of state.bullets) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 5, 0, Math.PI * 2);
+        ctx.fillStyle = b.owner === 1 ? "#00f5d4" : "#ff4d8d";
+        ctx.shadowColor = ctx.fillStyle;
+        ctx.shadowBlur = 12;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      drawPlayer(state.p1, "P1");
+      drawPlayer(state.p2, "P2");
+
+      hp1El.textContent = Math.max(0, state.p1.hp);
+      hp2El.textContent = Math.max(0, state.p2.hp);
+      s1El.textContent = state.p1.score;
+      s2El.textContent = state.p2.score;
+
+      if (state.winner !== null) {
+        ctx.fillStyle = "rgba(5, 7, 15, 0.72)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = state.winner === 1 ? "#00f5d4" : "#ff4d8d";
+        ctx.font = "bold 36px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillText(`OYUNCU ${state.winner} KAZANDI!`, canvas.width / 2, canvas.height / 2 - 10);
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "16px system-ui";
+        ctx.fillText(role === "host" ? "Yeni maç için [R] tuşuna bas" : "Host'un yeni maçı başlatması bekleniyor...", canvas.width / 2, canvas.height / 2 + 28);
+      }
+    }
+
+    let lastTime = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (role === "client") {
+        if (channel && channel.readyState === "open") {
+          channel.send(JSON.stringify({ type: "input", input: getLocalInput() }));
+        }
+      } else {
+        stepHost(dt);
+      }
+
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
